@@ -38,13 +38,17 @@ description: "科研数据的统计分析与结果解读 Skill：读数据字典
 3. **每个结论必须齐**：n、统计量（df）、p、效应量（Cohen d / Hedges g / rank-biserial r / eta² / omega² / ε² / Cramér's V）、95% CI、α。
 4. **多重比较**：同一族检验统一 Holm。
 5. **单位**：从字典读；不同单位先换算（`cleaning.unit_conversions`）再算；没有单位写 unknown 并进 limits。
+5b. **去重启发式**：列数≤3 或重复占比>30% 的表**只报告不删**（疑似真实重复观测，如只有 sex/outcome 两列的交叉表）；
+   确实要删请在 plan 里写 `dedupe_subset`。
 6. **数字只从 stats.json 引用**：报告里每个数都能在 result.json 找到，不手写。
 7. **不编造**：样本不足 / 假设不成立 / 无法判断 → 写进 `limits` 与 `uncertainty`，不硬答。
 
 ## result.json 结构（详见 templates/result_schema.md）
 `case_id / status / alpha / results[] / assumptions / effect_sizes / confidence_intervals / interpretation /
-cleaning / reproducibility{versions,seed,input_sha256} / artifacts / figures / limitations / uncertainty / changes / limits`
+cleaning / coverage（七类情形覆盖清单）/ reproducibility{versions,seed,input_sha256} / artifacts / figures / figure_spec
+/ limitations / uncertainty / changes / limits`
 + `output_contract` 的全部字段（缺则 null 并在 `limits` 说明）。
+每条 `results[]` 带 `sensitivity`（换相反家族检验的 p 与结论是否一致）与 `figure_spec`（图型 + 选择理由）。
 
 ## 边界
 - 不做实验设计、样本量估算与论文写作；不做未声明填补（impute）或删数据。
