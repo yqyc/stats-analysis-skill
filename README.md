@@ -42,8 +42,8 @@ python3 scripts/selfcheck.py --out /app/output --case /input/case.json     # PAS
 
 ## 输出
 
-- `result.json`：契约字段齐全 + `results[]`（n/检验/统计量/df/p/效应量/CI/解读）+ assumptions
-  + cleaning + reproducibility(版本/seed/输入 sha256) + artifacts + limitations/limits
+- `result.json`：契约字段齐全 + `results[]`（n/检验/统计量/df/p/效应量/CI/解读/**sensitivity 反向检验**）
+  + assumptions + cleaning + **coverage 七类覆盖清单** + reproducibility(版本/seed/输入 sha256) + artifacts/figures + limits
 - `report.md`：清洗、各问题结果、限制、复现信息
 - `stats.json`：数值底账（报告数字只许来源于此）
 - `figures/*.png`：组间箱线图（matplotlib 可用时）
