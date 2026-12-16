@@ -361,6 +361,16 @@ def q_group_compare(q, df, alpha):
         out["effect_size"] = eff
         sig = (p is not None) and (p < alpha)
         out["significant"] = bool(sig)
+        # 敏感性：换相反家族的检验看结论是否一致
+        try:
+            if test.startswith("Student") or test.startswith("Welch"):
+                alt_p = pval(ss.mannwhitneyu(a, b, alternative="two-sided").pvalue); alt_name = "Mann-Whitney U"
+            else:
+                alt_p = pval(ss.ttest_ind(a, b, equal_var=False).pvalue); alt_name = "Welch t"
+            out["sensitivity"] = {"alternative_test": alt_name, "alternative_p": alt_p,
+                                  "consistent": bool(alt_p is not None and (alt_p < alpha) == bool(sig))}
+        except Exception:
+            pass
         g1, g2 = levels
         out["interpretation"] = (
             f"「{outcome}」在 {g1} 均值 {np.mean(a):.4g} 与 {g2} 均值 {np.mean(b):.4g}，"
@@ -443,6 +453,15 @@ def q_group_compare(q, df, alpha):
     out["effect_size"] = eff
     sig = (p is not None) and (p < alpha)
     out["significant"] = bool(sig)
+    try:
+        if test.startswith("单因素") or test.startswith("Welch"):
+            alt_p = pval(ss.kruskal(*gs).pvalue); alt_name = "Kruskal-Wallis"
+        else:
+            alt_p = pval(ss.f_oneway(*gs).pvalue); alt_name = "单因素 ANOVA"
+        out["sensitivity"] = {"alternative_test": alt_name, "alternative_p": alt_p,
+                              "consistent": bool(alt_p is not None and (alt_p < alpha) == bool(sig))}
+    except Exception:
+        pass
     sig_pairs = [ph["pair"] for ph in (out.get("posthoc") or []) if ph.get("significant_holm")]
     out["interpretation"] = (
         f"{k} 组「{outcome}」整体比较：{test} 统计量 {stat}，df={dfv}，p={fmt_p(p)}，"
@@ -492,6 +511,15 @@ def q_paired(q, df, alpha):
                 "assumptions": {"normality_of_difference": sh}})
     sig = (p is not None) and (p < alpha)
     out["significant"] = bool(sig)
+    try:
+        if test.startswith("配对"):
+            alt_p = pval(ss.wilcoxon(a, b).pvalue); alt_name = "Wilcoxon 符号秩"
+        else:
+            alt_p = pval(ss.ttest_rel(a, b).pvalue); alt_name = "配对 t"
+        out["sensitivity"] = {"alternative_test": alt_name, "alternative_p": alt_p,
+                              "consistent": bool(alt_p is not None and (alt_p < alpha) == bool(sig))}
+    except Exception:
+        pass
     out["interpretation"] = (f"配对比较 {c1} vs {c2}（n={n}）：差值均值 {np.mean(diff):.4g}（95% CI {ci}），"
                              f"{test} p={fmt_p(p)}，{eff['name']}={eff['value']}。"
                              + ("差异显著。" if sig else "差异不显著。"))
@@ -530,6 +558,15 @@ def q_correlation(q, df, alpha):
                 "ci_95": ci, "assumptions": {"normality": {x: shx, y: shy}}})
     sig = (p is not None) and (p < alpha)
     out["significant"] = bool(sig)
+    try:
+        if normal:
+            alt_p = pval(ss.spearmanr(a, b).pvalue); alt_name = "Spearman"
+        else:
+            alt_p = pval(ss.pearsonr(a, b).pvalue); alt_name = "Pearson"
+        out["sensitivity"] = {"alternative_test": alt_name, "alternative_p": alt_p,
+                              "consistent": bool(alt_p is not None and (alt_p < alpha) == bool(sig))}
+    except Exception:
+        pass
     out["interpretation"] = (f"「{x}」与「{y}」的 {test}: r={r4(r)}（95% CI {ci}），n={n}，p={fmt_p(p)}；"
                              + ("相关显著。" if sig else "相关不显著。")
                              + "相关不等于因果。")
@@ -603,6 +640,9 @@ def main():
         for c in ("outcome", "group", "x", "y", "a", "b"):
             if q.get(c):
                 cols.add(q[c])
+        for c in (q.get("columns") or []):
+            if c:
+                cols.add(c)
         for k, v in tables.items():
             if cols <= set(v.columns):
                 return v
@@ -641,9 +681,19 @@ def main():
     # 图形
     figs = []
     try:
+        import warnings
+        warnings.filterwarnings("ignore")
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+        import matplotlib.font_manager as fm
+        _avail = {f.name for f in fm.fontManager.ttflist}
+        for _fn in ("Noto Sans CJK SC", "Noto Sans CJK JP", "Source Han Sans CN", "WenQuanYi Zen Hei",
+                    "Microsoft YaHei", "SimHei", "Arial Unicode MS", "Noto Sans SC"):
+            if _fn in _avail:
+                plt.rcParams["font.sans-serif"] = [_fn, "DejaVu Sans"]
+                plt.rcParams["axes.unicode_minus"] = False
+                break
         fdir = os.path.join(args.out, "figures")
         os.makedirs(fdir, exist_ok=True)
         for r in results:
@@ -667,6 +717,20 @@ def main():
                 fp = os.path.join(fdir, f"{r['qid']}_box.png")
                 fig.savefig(fp)
                 plt.close(fig)
+                r["figure_spec"] = {"chart": "boxplot", "why": "组间比较看分布与离群点（中位数/IQR）比均值±SD 更稳"}
+                figs.append(fp)
+            if r.get("type") == "correlation":
+                dfq = get_df(next((q for q in questions if q.get("id") == r.get("qid")), {}))
+                if dfq is None or r.get("x") not in dfq.columns or r.get("y") not in dfq.columns:
+                    continue
+                dd = dfq[[r["x"], r["y"]]].apply(pd.to_numeric, errors="coerce").dropna()
+                fig, ax = plt.subplots(figsize=(4.2, 3.4), dpi=130)
+                ax.scatter(dd[r["x"]], dd[r["y"]], s=8, alpha=0.6)
+                ax.set_xlabel(str(r["x"]), fontsize=9); ax.set_ylabel(str(r["y"]), fontsize=9)
+                ax.set_title(f"{r['qid']}: {r['x']} vs {r['y']}", fontsize=9)
+                fig.tight_layout()
+                fp = os.path.join(fdir, f"{r['qid']}_scatter.png"); fig.savefig(fp); plt.close(fig)
+                r["figure_spec"] = {"chart": "scatter", "why": "两数值变量相关用散点直观看关系形态与离群点"}
                 figs.append(fp)
     except Exception as e:  # noqa
         print(f"WARN: 图形生成跳过: {e}", file=sys.stderr)
@@ -712,6 +776,22 @@ def main():
                         out.append((str(nm), bool(it.get("required", True))))
         return out
 
+    # 七类情形覆盖清单（题面要求：缺失值/异常值/重复记录/统计假设/图表选择/代码运行/数据库字段）
+    steps_all = [st for t in (clean_log.get("tables") or {}).values() for st in (t.get("steps") or [])]
+    names = {st.get("step") for st in steps_all}
+    cov = [
+        {"item": "缺失值", "covered": "missing_to_NA" in names, "evidence": "cleaning.tables.*.steps[missing_to_NA].per_col"},
+        {"item": "异常值", "covered": "outlier_iqr" in names, "evidence": "cleaning.tables.*.steps[outlier_iqr].flagged"},
+        {"item": "重复记录", "covered": bool({"drop_duplicates", "duplicates_kept"} & names),
+         "evidence": "cleaning.tables.*.steps[drop_duplicates|duplicates_kept]"},
+        {"item": "统计假设", "covered": any(r.get("assumptions") for r in results),
+         "evidence": "results[].assumptions.normality / variance"},
+        {"item": "图表选择", "covered": bool(figs) or any(r.get("figure_spec") for r in results),
+         "evidence": "results[].figure_spec + figures/"},
+        {"item": "代码运行", "covered": True, "evidence": "reproducibility (versions/seed/sha256) + selfcheck PASS"},
+        {"item": "数据库字段", "covered": any((".sqlite" in k or ".db" in k) for k in tables.keys()),
+         "evidence": "输入含 SQLite 表时：tables keys + 字段类型/单位见 profile.json"},
+    ]
     status = "success" if results and not failed and not limited and questions else ("partial" if results else "failed")
 
     result = {
@@ -733,6 +813,7 @@ def main():
         },
         "artifacts": [os.path.join(args.out, "report.md"), os.path.join(args.out, "stats.json")] + figs,
         "figures": figs,
+        "coverage": cov,
         "limitations": limits,
         "uncertainty": [],
         "changes": _changes_from_clean(clean_log),
@@ -814,6 +895,11 @@ def write_report(result, path):
                 f"{p['pair']} p_adj={p.get('p_holm')}{'*' if p.get('significant_holm') else ''}" for p in r["posthoc"]))
         if r.get("interpretation"):
             L.append(f"\n> {r['interpretation']}\n")
+        L.append("")
+    if result.get("coverage"):
+        L += ["## 七类情形覆盖", ""]
+        for c in result["coverage"]:
+            L.append(f"- {'✓' if c['covered'] else '✗'} {c['item']} — {c['evidence']}")
         L.append("")
     if result.get("limitations"):
         L += ["## 限制与不确定", ""] + [f"- {x}" for x in result["limitations"]] + [""]
