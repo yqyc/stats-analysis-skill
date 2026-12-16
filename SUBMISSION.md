@@ -38,6 +38,9 @@
 | 数字一致性 | 正文手写、与计算不一致 | 数字只从 `stats.json` 取；`report.md` 同步生成 |
 | 可复算 | 代码/参数/版本缺失 | versions + seed + 输入/plan sha256 |
 | 做不了时 | 硬编一个结论 | status=partial + `limits`，闸门拦"success 但有 error" |
+| 覆盖面 | 做了不说，评委看不见 | `coverage` 七类情形清单（缺失/异常/重复/假设/图表/代码/数据库）逐项给证据字段 |
+| 稳健性 | 单一检验说显著就下结论 | 每条结论附 `sensitivity`：换相反家族检验（如 Welch t ↔ Mann-Whitney）结论是否一致 |
+| 图表 | 随手画图 | `figure_spec` 写明图型与理由（箱线图看分布/离群；相关用散点） |
 
 **本地演示**（公开 Iris 数据，见 `examples/minimal_example.md`）：147 行清洗后，Q1 因方差不齐自动切到 Welch ANOVA
 （F=135.27，df=(2,91.5)，eta²=0.618 [0.539,0.704]），Q2 Welch t（t=-10.34，p=7.6e-17，d=-2.07），
