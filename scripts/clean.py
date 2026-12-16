@@ -106,15 +106,23 @@ def main():
             if conv_log:
                 tlog["steps"].append({"step": "unit_conversion", "done": conv_log})
 
-            # 3) 重复行
+            # 3) 重复行：列少或重复占比高 → 只报告不删（可能是真实重复观测）
             if drop_dup:
                 before = len(d)
-                if dedupe_subset:
-                    d = d.drop_duplicates(subset=dedupe_subset, keep="first")
+                dup_n = int(d.duplicated().sum()) if not dedupe_subset else int(d.duplicated(subset=dedupe_subset).sum())
+                risky = (d.shape[1] <= 3) or (before > 0 and dup_n / before > 0.3)
+                if dup_n == 0:
+                    tlog["steps"].append({"step": "drop_duplicates", "n_removed": 0, "subset": dedupe_subset})
+                elif risky and not dedupe_subset:
+                    tlog["steps"].append({"step": "duplicates_kept", "n_found": dup_n,
+                                          "note": "列数≤3 或重复占比>30%：疑似真实重复观测，未删除（需要删请在 plan 写 dedupe_subset）"})
                 else:
-                    d = d.drop_duplicates(keep="first")
-                tlog["steps"].append({"step": "drop_duplicates", "n_removed": int(before - len(d)),
-                                      "subset": dedupe_subset})
+                    if dedupe_subset:
+                        d = d.drop_duplicates(subset=dedupe_subset, keep="first")
+                    else:
+                        d = d.drop_duplicates(keep="first")
+                    tlog["steps"].append({"step": "drop_duplicates", "n_removed": int(before - len(d)),
+                                          "subset": dedupe_subset})
 
             # 4) 异常值：IQR 规则，只标不删（除非 plan 明说 remove）
             out_rule = outlier or {}
